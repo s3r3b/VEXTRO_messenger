@@ -4,24 +4,12 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVextroStore } from '../src/core/store';
 import { clientEngine } from '../src/core/VextroClient';
-import type { EncryptedMessageEnvelope } from '@vextro/crypto';
+import { colors } from '../src/ui/theme';
 
 export default function RootLayout() {
-  const { userId, serverIp, isEnclaveReady, setEnclaveReady, addMessage } = useVextroStore();
+  const { userId, serverIp, isEnclaveReady, setEnclaveReady } = useVextroStore();
   const segments = useSegments();
   const router = useRouter();
-
-  useEffect(() => {
-    // Dodane jawne typowanie: senderId: string, plaintext: string
-    clientEngine.setOnMessageListener((envelope: EncryptedMessageEnvelope) => {
-      addMessage({
-        id: envelope.messageId,
-        senderId: envelope.sender.accountId,
-        text: '[Wiadomosc zaszyfrowana - deszyfrowanie w Etapie 2]',
-        timestamp: envelope.createdAt
-      });
-    });
-  }, []);
 
   useEffect(() => {
     const isAuthGroup = segments[0] === '(auth)';
@@ -41,11 +29,11 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style="light" />
-      <Stack screenOptions={{ 
-        headerStyle: { backgroundColor: '#1A1A1A' },
-        headerTintColor: '#9D4EDD',
+      <Stack screenOptions={{
+        headerStyle: { backgroundColor: colors.background },
+        headerTintColor: colors.accentBright,
         headerTitleStyle: { fontWeight: 'bold' },
-        contentStyle: { backgroundColor: '#121212' }
+        contentStyle: { backgroundColor: colors.background },
       }}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(chat)" options={{ headerShown: false }} />
