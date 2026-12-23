@@ -1,19 +1,48 @@
 import {
     type AuthChallengeEvent,
     type ClientMessage,
+    E2EE_PROTOCOL,
     type EncryptedMessageEnvelope,
     type ErrorEvent,
+    MAX_MESSAGE_TEXT_LENGTH,
+    type PeerBundleResponse,
     type ServerMessage,
     type SystemEvent,
     PROTOCOL_VERSION,
     vault,
 } from '@vextro/crypto';
+import {
+    decryptMessage,
+    encryptMessage,
+    hasSessionState,
+    initInboundSession,
+    initOutboundSession,
+} from '../services/crypto';
 import { parseServerMessage } from '../../../../packages/crypto/src/ProtocolValidation';
 import { parseJsonMessage } from '../../../../packages/crypto/src/ProtocolValidation';
 import { mobileMessageStore, mobileStorageAdapter } from './MobileStorageAdapter';
 
-type MessageListener = (envelope: EncryptedMessageEnvelope) => void;
+export interface IncomingDecryptedMessage {
+    envelope: EncryptedMessageEnvelope;
+    plaintext: string;
+}
+
+type MessageListener = (message: IncomingDecryptedMessage) => void;
+type AckListener = (messageId: string, status: 'accepted' | 'delivered') => void;
 type ErrorListener = (error: Error) => void;
+
+interface BundleWaiter {
+    resolve: (bundle: PeerBundleResponse) => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+}
+
+/** JSON carried inside the envelope ciphertext field. */
+interface EncryptedPayload {
+    v: 1;
+    initial?: string;
+    payload: string;
+}
 
 const DEVICE_ID_KEY = 'vextro.device-id';
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -40,10 +69,16 @@ export class VextroClient {
     private registrationResolve: (() => void) | null = null;
     private registrationReject: ((error: Error) => void) | null = null;
     private messageListener: MessageListener | null = null;
+    private ackListener: AckListener | null = null;
     private errorListener: ErrorListener | null = null;
+    private bundleWaiters = new Map<string, BundleWaiter>();
 
     setOnMessageListener(listener: MessageListener): void {
         this.messageListener = listener;
+    }
+
+    setOnAckListener(listener: AckListener): void {
+        this.ackListener = listener;
     }
 
     setOnErrorListener(listener: ErrorListener): void {
@@ -70,8 +105,77 @@ export class VextroClient {
         await this.flushOutbox();
     }
 
-    async sendText(): Promise<void> {
-        throw new Error('Wysylanie tekstu wymaga skonfigurowanego backendu Rust/libsodium E2EE');
+    async sendText(peerAccountId: string, text: string, messageId?: string): Promise<void> {
+        this.requireIdentity();
+        if (!this.authenticated || !this.isSocketOpen()) {
+            throw new Error('Brak polaczenia z relayem');
+        }
+        if (text.length > MAX_MESSAGE_TEXT_LENGTH) {
+            throw new Error(`Wiadomosc przekracza limit ${MAX_MESSAGE_TEXT_LENGTH} znakow`);
+        }
+
+        let initialMessageJson: string | undefined;
+        if (!(await hasSessionState(peerAccountId))) {
+            const peerBundle = await this.requestPeerBundle(peerAccountId);
+            // TOFU: first identity key is pinned; a changed key aborts the send.
+            await vault.verifyAndPinPeerBundle(peerAccountId, peerBundle);
+            const identity = await mobileStorageAdapter.getIdentityKeyPair();
+            if (!identity) throw new Error('Brak klucza tozsamosci na urzadzeniu');
+            const session = await initOutboundSession(
+                {
+                    identityKey: peerBundle.identityKey,
+                    signedPrekey: peerBundle.signedPrekey,
+                    signature: peerBundle.signature,
+                    oneTimePrekeys: peerBundle.oneTimePrekey ? [peerBundle.oneTimePrekey] : [],
+                },
+                identity.privateKey,
+                peerAccountId,
+            );
+            initialMessageJson = session.initialMessageJson;
+        }
+
+        const { payloadJson } = await encryptMessage(peerAccountId, text);
+        const encryptedPayload: EncryptedPayload = {
+            v: 1,
+            ...(initialMessageJson ? { initial: initialMessageJson } : {}),
+            payload: payloadJson,
+        };
+
+        await this.sendEnvelope({
+            protocolVersion: PROTOCOL_VERSION,
+            e2eeProtocol: E2EE_PROTOCOL,
+            type: 'message',
+            messageId: messageId ?? createId('msg'),
+            conversationId: peerAccountId,
+            sender: { accountId: this.accountId!, deviceId: this.deviceId! },
+            recipient: { accountId: peerAccountId, deviceId: 'primary' },
+            ciphertext: JSON.stringify(encryptedPayload),
+            createdAt: Date.now(),
+        });
+    }
+
+    private requestPeerBundle(peerAccountId: string): Promise<PeerBundleResponse> {
+        if (this.bundleWaiters.has(peerAccountId)) {
+            return Promise.reject(new Error('Pobieranie kluczy rozmowcy juz trwa'));
+        }
+        return new Promise<PeerBundleResponse>((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this.bundleWaiters.delete(peerAccountId);
+                reject(new Error('Rozmowca nie ma zarejestrowanych kluczy na relayu'));
+            }, 10_000);
+            this.bundleWaiters.set(peerAccountId, { resolve, reject, timer });
+            try {
+                this.send({
+                    protocolVersion: PROTOCOL_VERSION,
+                    type: 'request_bundle',
+                    target: { accountId: peerAccountId, deviceId: 'primary' },
+                });
+            } catch (error) {
+                clearTimeout(timer);
+                this.bundleWaiters.delete(peerAccountId);
+                reject(asError(error));
+            }
+        });
     }
 
     async flushOutbox(): Promise<void> {
@@ -194,7 +298,15 @@ export class VextroClient {
             return;
         }
 
-        if (message.type === 'bundle_response') return;
+        if (message.type === 'bundle_response') {
+            const waiter = this.bundleWaiters.get(message.target.accountId);
+            if (waiter) {
+                clearTimeout(waiter.timer);
+                this.bundleWaiters.delete(message.target.accountId);
+                waiter.resolve(message.bundle);
+            }
+            return;
+        }
     }
 
     private async answerAuthChallenge(challenge: AuthChallengeEvent): Promise<void> {
@@ -254,6 +366,10 @@ export class VextroClient {
             await this.flushOutbox();
         } else if (message.status === 'bundle_registered') {
             this.registrationResolve?.();
+        } else if (message.status === 'prekeys_low') {
+            // TODO: replenish one-time prekeys. This needs a Rust facade call
+            // that generates fresh OPKs without rotating the identity key.
+            this.reportError(new Error('One-time prekeys are running low; replenishment is not implemented yet.'));
         }
     }
 
@@ -267,7 +383,16 @@ export class VextroClient {
     private async handleIncomingMessage(envelope: EncryptedMessageEnvelope): Promise<void> {
         const existing = await mobileMessageStore.get('inbox', envelope.messageId);
         await mobileMessageStore.enqueue('inbox', envelope);
-        if (!existing) this.messageListener?.(envelope);
+
+        if (!existing) {
+            try {
+                const plaintext = await this.decryptEnvelope(envelope);
+                this.messageListener?.({ envelope, plaintext });
+            } catch (error) {
+                // Fail closed: undecryptable messages never reach the UI as text.
+                this.reportError(asError(error));
+            }
+        }
 
         this.send({
             protocolVersion: PROTOCOL_VERSION,
@@ -277,9 +402,74 @@ export class VextroClient {
         });
     }
 
+    private async decryptEnvelope(envelope: EncryptedMessageEnvelope): Promise<string> {
+        const peerAccountId = envelope.sender.accountId;
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(envelope.ciphertext);
+        } catch {
+            throw new Error('Nieprawidlowy format szyfrogramu');
+        }
+        const encrypted = parsed as Partial<EncryptedPayload>;
+        if (encrypted.v !== 1 || typeof encrypted.payload !== 'string') {
+            throw new Error('Nieprawidlowy format szyfrogramu');
+        }
+
+        if (encrypted.initial) {
+            // Symmetric TOFU: pin/check the sender identity from the X3DH
+            // initial message before trusting the session.
+            let initialIdentityKey = '';
+            try {
+                const initial = JSON.parse(encrypted.initial) as {
+                    x3dh?: { identity_key?: string };
+                };
+                initialIdentityKey = initial.x3dh?.identity_key ?? '';
+            } catch {
+                throw new Error('Nieprawidlowy format wiadomosci inicjujacej');
+            }
+            await vault.verifyAndPinIncomingIdentity(peerAccountId, initialIdentityKey);
+        }
+
+        if (encrypted.initial && !(await hasSessionState(peerAccountId))) {
+            await initInboundSession(
+                encrypted.initial,
+                peerAccountId,
+                await this.assemblePrekeySecretsJson(),
+            );
+        }
+
+        const { decryptedText } = await decryptMessage(peerAccountId, encrypted.payload);
+        return decryptedText;
+    }
+
+    /** Rebuild the Rust facade secrets JSON from the storage adapter entries. */
+    private async assemblePrekeySecretsJson(): Promise<string> {
+        const identity = await mobileStorageAdapter.getIdentityKeyPair();
+        const signedPrekey = await mobileStorageAdapter.getSignedPrekeyPair();
+        if (!identity || !signedPrekey) {
+            throw new Error('Brak kluczy prekey na urzadzeniu');
+        }
+        const oneTimePrekeys = await mobileStorageAdapter.getAllOneTimePrekeys();
+        return JSON.stringify({
+            identity_keypair: { public_key: identity.publicKey, private_key: identity.privateKey },
+            signed_prekeypair: {
+                public_key: signedPrekey.publicKey,
+                private_key: signedPrekey.privateKey,
+            },
+            one_time_prekeys: oneTimePrekeys.map((entry) => ({
+                key_id: entry.keyId,
+                key_pair: {
+                    public_key: entry.keyPair.publicKey,
+                    private_key: entry.keyPair.privateKey,
+                },
+            })),
+        });
+    }
+
     private async handleMessageAck(messageId: string, status: 'accepted' | 'delivered'): Promise<void> {
         await mobileMessageStore.transition('outbox', messageId, status);
         if (status === 'delivered') await mobileMessageStore.remove('outbox', messageId);
+        this.ackListener?.(messageId, status);
     }
 
     private send(message: ClientMessage): void {
@@ -306,8 +496,12 @@ export class VextroClient {
     }
 
     private normalizeServerUrl(serverUrl: string): string {
-        if (serverUrl.startsWith('ws://') || serverUrl.startsWith('wss://')) return `${serverUrl.replace(/\/$/, '')}/ws`;
-        return `ws://${serverUrl.replace(/\/$/, '')}/ws`;
+        const trimmed = serverUrl.replace(/\/$/, '');
+        const withScheme =
+            trimmed.startsWith('ws://') || trimmed.startsWith('wss://')
+                ? trimmed
+                : `ws://${trimmed}`;
+        return withScheme.endsWith('/ws') ? withScheme : `${withScheme}/ws`;
     }
 
     private scheduleReconnect(): void {

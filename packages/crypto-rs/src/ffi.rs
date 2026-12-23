@@ -97,6 +97,12 @@ mod android_jni {
         state,
         payload
     );
+    jni_string_method!(
+        Java_com_vextro_messenger_VextroCryptoModule_nativeSign,
+        vextro_facade_sign,
+        message,
+        secret
+    );
 }
 
 const FFI_OK: i32 = 0;
@@ -191,6 +197,23 @@ pub unsafe extern "C" fn vextro_facade_decrypt_message(
         Err(_) => return std::ptr::null(),
     };
     return_json(crate::facade::decrypt_message(state, payload))
+}
+
+/// Returns the base64 Ed25519 signature as a C string (free with
+/// vextro_facade_free_string), or null on failure.
+#[no_mangle]
+pub unsafe extern "C" fn vextro_facade_sign(
+    message: *const c_char,
+    identity_secret_base64: *const c_char,
+) -> *const c_char {
+    let (Ok(message), Ok(secret)) = (read_string(message), read_string(identity_secret_base64))
+    else {
+        return std::ptr::null();
+    };
+    match crate::facade::sign_message_base64(message, secret) {
+        Ok(signature) => CString::new(signature).map_or(std::ptr::null(), |value| value.into_raw()),
+        Err(_) => std::ptr::null(),
+    }
 }
 
 #[no_mangle]

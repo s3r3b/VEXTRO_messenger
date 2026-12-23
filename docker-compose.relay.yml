@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vextro
+      POSTGRES_PASSWORD: vextro-dev
+      POSTGRES_DB: vextro
+    ports:
+      - "5432:5432"
+    volumes:
+      - vextro-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vextro"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  relay:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    environment:
+      DATABASE_URL: postgres://vextro:vextro-dev@postgres:5432/vextro
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  vextro-postgres:

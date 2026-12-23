@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@expo/config-plugins": "57.0.2",
     "@react-native-async-storage/async-storage": "^3.1.1",
     "@vextro/crypto": "workspace:*",
     "buffer": "^6.0.3",
@@ -25,7 +26,9 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "dev": "expo start",
     "start": "expo start",
+    "typecheck": "tsc --noEmit",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web"

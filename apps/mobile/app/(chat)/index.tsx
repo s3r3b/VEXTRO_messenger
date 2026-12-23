@@ -15,28 +15,51 @@ import { useRouter } from 'expo-router';
 import { useVextroStore } from '../../src/core/store';
 import type { ChatConversation } from '../../src/core/store';
 import { colors } from '../../src/ui/theme';
+import { Avatar } from '../../src/ui/Avatar';
 
-function initialsFor(conversation: ChatConversation): string {
-  const label = conversation.displayName.trim() || conversation.peerAccountId;
-  return label.slice(0, 1).toUpperCase();
+function formatListTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const today = new Date();
+  const sameDay = date.toDateString() === today.toDateString();
+  return sameDay
+    ? date.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
 }
 
 export default function ChatScreen() {
   const router = useRouter();
-  const { userId, isEnclaveReady, conversations, addConversation } = useVextroStore();
+  const { userId, isEnclaveReady, conversations, messages, addConversation } = useVextroStore();
   const [search, setSearch] = useState('');
   const [isNewChatVisible, setNewChatVisible] = useState(false);
   const [peerAccountId, setPeerAccountId] = useState('');
   const [peerName, setPeerName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
+  const conversationSummaries = useMemo(() => {
+    return conversations
+      .map((conversation) => {
+        const own = messages.filter((message) => message.conversationId === conversation.id);
+        const lastMessage = own.length > 0 ? own[own.length - 1] : null;
+        const unreadCount = own.filter(
+          (message) =>
+            message.senderId !== userId && message.timestamp > (conversation.lastReadAt ?? 0),
+        ).length;
+        return { conversation, lastMessage, unreadCount };
+      })
+      .sort(
+        (a, b) =>
+          (b.lastMessage?.timestamp ?? b.conversation.createdAt) -
+          (a.lastMessage?.timestamp ?? a.conversation.createdAt),
+      );
+  }, [conversations, messages, userId]);
+
   const filteredConversations = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return conversations;
-    return conversations.filter((conversation) =>
+    if (!query) return conversationSummaries;
+    return conversationSummaries.filter(({ conversation }) =>
       `${conversation.displayName} ${conversation.peerAccountId}`.toLowerCase().includes(query),
     );
-  }, [conversations, search]);
+  }, [conversationSummaries, search]);
 
   const openConversation = (conversation: ChatConversation) => {
     router.push({
@@ -101,13 +124,19 @@ export default function ChatScreen() {
           <Text style={styles.subtitle}>Prywatne, bez zbędnych śladów.</Text>
         </View>
 
-        <View style={styles.identityCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Otwórz ustawienia"
+          onPress={() => router.push('/(chat)/settings')}
+          style={({ pressed }) => [styles.identityCard, pressed && styles.rowPressed]}
+        >
           <View style={styles.identityIcon}><Text style={styles.identityIconText}>⌑</Text></View>
           <View style={styles.identityCopy}>
             <Text style={styles.identityTitle}>To urządzenie</Text>
             <Text numberOfLines={1} style={styles.identityId}>{userId ?? 'Brak aktywnego ID konta'}</Text>
           </View>
-        </View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
 
         <View style={styles.sectionHeading}>
           <View>
@@ -146,7 +175,7 @@ export default function ChatScreen() {
               ) : null}
             </View>
             <View style={styles.conversationList}>
-              {filteredConversations.map((conversation, index) => (
+              {filteredConversations.map(({ conversation, lastMessage, unreadCount }, index) => (
                 <Pressable
                   accessibilityRole="button"
                   key={conversation.id}
@@ -157,18 +186,29 @@ export default function ChatScreen() {
                     pressed && styles.rowPressed,
                   ]}
                 >
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{initialsFor(conversation)}</Text>
-                  </View>
+                  <Avatar label={conversation.displayName} seed={conversation.peerAccountId} />
                   <View style={styles.conversationCopy}>
                     <Text numberOfLines={1} style={styles.conversationName}>
                       {conversation.displayName}
                     </Text>
                     <Text numberOfLines={1} style={styles.conversationPreview}>
-                      {conversation.peerAccountId}
+                      {lastMessage
+                        ? `${lastMessage.senderId === userId ? 'Ty: ' : ''}${lastMessage.text}`
+                        : conversation.peerAccountId}
                     </Text>
                   </View>
-                  <Text style={styles.chevron}>›</Text>
+                  <View style={styles.conversationMeta}>
+                    {lastMessage ? (
+                      <Text style={styles.conversationTime}>
+                        {formatListTime(lastMessage.timestamp)}
+                      </Text>
+                    ) : null}
+                    {unreadCount > 0 ? (
+                      <View style={styles.unreadBadge}>
+                        <Text style={styles.unreadText}>{unreadCount}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </Pressable>
               ))}
               {filteredConversations.length === 0 ? (
@@ -200,7 +240,7 @@ export default function ChatScreen() {
 
         <View style={styles.bottomNote}>
           <View style={styles.noteDivider} />
-          <Text style={styles.bottomNoteText}>Wysyłanie odblokujemy po aktywacji szyfrowania end-to-end.</Text>
+          <Text style={styles.bottomNoteText}>Wiadomości są szyfrowane end-to-end na tym urządzeniu.</Text>
         </View>
       </ScrollView>
 
@@ -258,7 +298,7 @@ export default function ChatScreen() {
             <View style={styles.modalSecurityNote}>
               <Text style={styles.modalSecurityIcon}>⌑</Text>
               <Text style={styles.modalSecurityText}>
-                Nowa rozmowa nie weryfikuje jeszcze klucza rozmówcy. Wysyłanie pozostaje wyłączone, dopóki E2EE nie jest gotowe.
+                Klucz rozmówcy zostanie przypięty przy pierwszej wiadomości (TOFU). Potwierdź go osobiście dla wrażliwych rozmów.
               </Text>
             </View>
 
@@ -348,6 +388,17 @@ const styles = StyleSheet.create({
   conversationName: { color: colors.white, fontSize: 14, fontWeight: '600' },
   conversationPreview: { color: colors.muted, fontSize: 11, marginTop: 5 },
   chevron: { color: colors.muted, fontSize: 21, lineHeight: 22 },
+  conversationMeta: { alignItems: 'flex-end', gap: 6, marginLeft: 10 },
+  conversationTime: { color: colors.muted, fontSize: 10 },
+  unreadBadge: {
+    alignItems: 'center',
+    backgroundColor: colors.accent,
+    borderRadius: 10,
+    minWidth: 20,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  unreadText: { color: colors.white, fontSize: 10, fontWeight: '700' },
   noResults: { padding: 20 },
   noResultsText: { color: colors.secondaryText, fontSize: 13, textAlign: 'center' },
   emptyCard: {

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/crypto-rs
+      - run: cargo test --manifest-path packages/crypto-rs/Cargo.toml
+  relay:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vextro
+          POSTGRES_PASSWORD: vextro-dev
+          POSTGRES_DB: vextro
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vextro"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://vextro:vextro-dev@127.0.0.1:5432/vextro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vextro/server db:push
+      - run: pnpm --filter @vextro/server build
+      - name: Start relay and run acceptance test
+        run: |
+          node apps/server/dist/server.js &
+          for i in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/3001) 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cd apps/server && node acceptance.mjs

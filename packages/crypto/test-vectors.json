@@ -1,0 +1,34 @@
+{
+    "description": "Shared format vectors for the Rust facade (snake_case) and the wire protocol (camelCase). Read by TypeScript tests and by Rust tests in packages/crypto-rs. Values are placeholders, not real keys.",
+    "maxMessageTextLength": 5000,
+    "rustPrekeyBundle": {
+        "identity_key": "aWRlbnRpdHkta2V5",
+        "one_time_prekeys": [
+            {
+                "key": "b3BrLTE=",
+                "key_id": 1
+            },
+            {
+                "key": "b3BrLTI=",
+                "key_id": 2
+            }
+        ],
+        "signature": "c2lnbmF0dXJl",
+        "signed_prekey": "c2lnbmVkLXByZWtleQ=="
+    },
+    "wirePrekeyBundle": {
+        "identityKey": "aWRlbnRpdHkta2V5",
+        "oneTimePrekeys": [
+            {
+                "key": "b3BrLTE=",
+                "keyId": 1
+            },
+            {
+                "key": "b3BrLTI=",
+                "keyId": 2
+            }
+        ],
+        "signature": "c2lnbmF0dXJl",
+        "signedPrekey": "c2lnbmVkLXByZWtleQ=="
+    }
+}

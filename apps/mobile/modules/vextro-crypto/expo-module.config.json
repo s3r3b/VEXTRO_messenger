@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["com.vextro.messenger.VextroCryptoModule"]
+  }
+}

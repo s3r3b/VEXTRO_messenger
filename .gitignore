@@ -26,3 +26,14 @@ logs/
 *.log
 .env
 **/target/
+
+# Build outputs and Turborepo cache
+dist/
+.turbo/
+
+# Native libraries built from packages/crypto-rs (see modules/vextro-crypto/README.md)
+**/jniLibs/**/*.so
+
+# Prebuilt libsodium for Android (build-libsodium-android.sh)
+packages/crypto-rs/vendor/
+/apps/mobile/modules/vextro-crypto/android/build/

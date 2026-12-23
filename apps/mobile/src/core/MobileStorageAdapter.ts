@@ -7,7 +7,10 @@ const KEYS = {
     IDENTITY_KEY: 'vextro_ik',
     SIGNED_PREKEY: 'vextro_spk',
     OPK_PREFIX: 'vextro_opk_',
-    TRUSTED_PEER_PREFIX: 'vextro_peer_'
+    TRUSTED_PEER_PREFIX: 'vextro_peer_',
+    // Index of stored one-time prekey ids (ids are not secret), so a hard
+    // reset can delete every OPK instead of leaving orphaned private keys.
+    OPK_INDEX: 'vextro_opk_index'
 };
 
 export class MobileStorageAdapter implements SecureStorageAdapter, DurableKeyValueStore {
@@ -22,12 +25,25 @@ export class MobileStorageAdapter implements SecureStorageAdapter, DurableKeyVal
     }
 
     async saveOneTimePrekeys(keys: { keyId: number; keyPair: KeyPairBase64 }[]): Promise<void> {
-        // Promise.all przyspieszy zrzut 100 kluczy jednorazowych asynchronicznie
         await Promise.all(
-            keys.map(item => 
+            keys.map(item =>
                 SecureStore.setItemAsync(`${KEYS.OPK_PREFIX}${item.keyId}`, JSON.stringify(item.keyPair))
             )
         );
+        const known = await this.getOneTimePrekeyIndex();
+        const merged = Array.from(new Set([...known, ...keys.map(item => item.keyId)]));
+        await AsyncStorage.setItem(KEYS.OPK_INDEX, JSON.stringify(merged));
+    }
+
+    private async getOneTimePrekeyIndex(): Promise<number[]> {
+        const raw = await AsyncStorage.getItem(KEYS.OPK_INDEX);
+        if (!raw) return [];
+        try {
+            const parsed: unknown = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed.filter((id): id is number => Number.isInteger(id)) : [];
+        } catch {
+            return [];
+        }
     }
 
     async getIdentityKeyPair(): Promise<KeyPairBase64 | null> {
@@ -45,25 +61,54 @@ export class MobileStorageAdapter implements SecureStorageAdapter, DurableKeyVal
         return data ? JSON.parse(data) : null;
     }
 
+    async getAllOneTimePrekeys(): Promise<{ keyId: number; keyPair: KeyPairBase64 }[]> {
+        const index = await this.getOneTimePrekeyIndex();
+        const entries: { keyId: number; keyPair: KeyPairBase64 }[] = [];
+        for (const keyId of index) {
+            const keyPair = await this.getOneTimePrekey(keyId);
+            if (keyPair) entries.push({ keyId, keyPair });
+        }
+        return entries;
+    }
+
     async removeOneTimePrekey(keyId: number): Promise<void> {
         await SecureStore.deleteItemAsync(`${KEYS.OPK_PREFIX}${keyId}`);
+        const known = await this.getOneTimePrekeyIndex();
+        await AsyncStorage.setItem(
+            KEYS.OPK_INDEX,
+            JSON.stringify(known.filter(id => id !== keyId)),
+        );
     }
 
     async clearKeys(): Promise<void> {
         await SecureStore.deleteItemAsync(KEYS.IDENTITY_KEY);
         await SecureStore.deleteItemAsync(KEYS.SIGNED_PREKEY);
-        // Uwaga operacyjna: Czyszczenie wszystkich OPK przy Hard Resecie
-        // zrealizujemy później, dodając rejestr w Async Storage. Na ten moment jest okej.
+        const known = await this.getOneTimePrekeyIndex();
+        await Promise.all(
+            known.map(keyId => SecureStore.deleteItemAsync(`${KEYS.OPK_PREFIX}${keyId}`)),
+        );
+        await AsyncStorage.removeItem(KEYS.OPK_INDEX);
     }
 
     // --- 2. SZYBKI MAGAZYN ZAUFANIA (Klucze Publiczne / TOFU) ---
 
     async saveTrustedPeerIdentity(peerId: string, identityKeyBase64: string): Promise<void> {
-        await AsyncStorage.setItem(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`, identityKeyBase64);
+        // Pinning TOFU musi byc odporny na podmiane, wiec trzymamy go
+        // w SecureStore, a nie w jawnym AsyncStorage.
+        await SecureStore.setItemAsync(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`, identityKeyBase64);
+        await AsyncStorage.removeItem(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`);
     }
 
     async getTrustedPeerIdentity(peerId: string): Promise<string | null> {
-        return await AsyncStorage.getItem(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`);
+        const secureValue = await SecureStore.getItemAsync(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`);
+        if (secureValue !== null) return secureValue;
+        // Migracja ze starego zapisu w AsyncStorage.
+        const legacyValue = await AsyncStorage.getItem(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`);
+        if (legacyValue !== null) {
+            await SecureStore.setItemAsync(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`, legacyValue);
+            await AsyncStorage.removeItem(`${KEYS.TRUSTED_PEER_PREFIX}${peerId}`);
+        }
+        return legacyValue;
     }
 
     async getItem(key: string): Promise<string | null> {

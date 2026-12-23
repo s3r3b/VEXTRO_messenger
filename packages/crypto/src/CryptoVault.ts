@@ -12,6 +12,16 @@ interface NativeCryptoModule {
 }
 
 function requireNativeModule(): NativeCryptoModule {
+    // Expo modules register through expo-modules-core, not NativeModules.
+    try {
+        const expoModules = require('expo-modules-core') as {
+            requireNativeModule?: <T>(name: string) => T;
+        };
+        const nativeModule = expoModules.requireNativeModule?.<NativeCryptoModule>('VextroCrypto');
+        if (nativeModule) return nativeModule;
+    } catch {
+        // fall through to the legacy registry
+    }
     try {
         const reactNative = require('react-native') as {
             NativeModules?: {
@@ -20,13 +30,11 @@ function requireNativeModule(): NativeCryptoModule {
             };
         };
         const nativeModule = reactNative.NativeModules?.VextroCryptoModule ?? reactNative.NativeModules?.VextroCrypto;
-        if (!nativeModule) {
-            throw new Error('VextroCryptoModule / VextroCrypto is not registered. Android native bridge is not available yet.');
-        }
-        return nativeModule;
+        if (nativeModule) return nativeModule;
     } catch {
-        throw new Error('Rust/libsodium Android bridge is unavailable on this platform. The client refuses plaintext fallback until the native module is installed.');
+        // fall through to the fail-closed error
     }
+    throw new Error('Rust/libsodium Android bridge is unavailable on this platform. The client refuses plaintext fallback until the native module is installed.');
 }
 
 function parseNativeJsonPair(raw: string | undefined, context: string): [string, string] {
@@ -162,6 +170,28 @@ export class CryptoVault {
             key: decodeBase64(keyValue),
             opkId: peerBundle.oneTimePrekey?.keyId ?? null,
         };
+    }
+
+    /**
+     * Symmetric TOFU for incoming sessions: the identity key carried by the
+     * X3DH initial message is pinned to the sender account on first contact
+     * and must match on every later session. Without this, a malicious relay
+     * could start a session with its own key under someone else's account id.
+     */
+    async verifyAndPinIncomingIdentity(peerId: string, identityKey: string): Promise<void> {
+        if (!identityKey) {
+            throw new Error('Initial message is missing the sender identity key.');
+        }
+        const storage = this.requireStorage();
+        const pinned = await storage.getTrustedPeerIdentity(peerId);
+        if (pinned && pinned !== identityKey) {
+            throw new Error(
+                `Identity key for ${peerId} changed and the incoming session is not trusted.`,
+            );
+        }
+        if (!pinned) {
+            await storage.saveTrustedPeerIdentity(peerId, identityKey);
+        }
     }
 
     isReady(): boolean {

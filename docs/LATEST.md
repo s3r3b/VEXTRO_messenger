@@ -1,5 +1,17 @@
 # LATEST STATUS
 
+## Aktualizacja 2026-12-23
+
+Bridge Androida istnieje teraz w repozytorium jako lokalny moduł Expo
+`apps/mobile/modules/vextro-crypto` (autolinking, bez commitowanego
+katalogu `android/` i bez ręcznej rejestracji w `MainApplication`).
+`packages/crypto-rs/build-android.sh` kopiuje `.so` do `jniLibs` tego modułu.
+Do zweryfikowania na maszynie z Android SDK/NDK i Rustem: kompilacja Kotlin,
+załadowanie `libvextro_crypto_rs.so` i testy end-to-end pięciu metod fasady.
+Szczegóły: `apps/mobile/modules/vextro-crypto/README.md`.
+
+Poniższy opis jest historyczny.
+
 ## Co robiliśmy w ostatnich krokach
 
 1. Zrobiliśmy audyt projektu i ustaliliśmy główny blokujący element MVP: brak realnej native Android bridge dla Rust cryptography.

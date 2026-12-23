@@ -13,7 +13,9 @@
     "scripts": {
         "dev": "turbo run dev",
         "build": "turbo run build",
-        "lint": "turbo run lint",
+        "typecheck": "turbo run typecheck",
+        "test": "turbo run test",
+        "check": "turbo run typecheck test build",
         "dev:server": "pnpm --filter @vextro/server dev",
         "dev:mobile": "pnpm --filter @vextro/mobile dev",
         "dev:web": "pnpm --filter @vextro/web dev"

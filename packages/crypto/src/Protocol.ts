@@ -6,6 +6,24 @@ export const E2EE_PROTOCOL = 'libsodium-rust-v1' as const;
 
 export type E2EEProtocol = typeof E2EE_PROTOCOL;
 
+/** Maximum length of one plaintext text message, in characters. */
+export const MAX_MESSAGE_TEXT_LENGTH = 5000;
+
+/**
+ * Maximum accepted ciphertext length (base64 characters). Sized for a
+ * 5000-character message in worst-case UTF-8 (4 bytes per character)
+ * plus encryption overhead, so the relay can reject oversized payloads
+ * without seeing plaintext.
+ */
+export const MAX_CIPHERTEXT_LENGTH = 32768;
+
+/** Maximum size of one WebSocket frame accepted by the relay, in bytes. */
+export const MAX_WS_PAYLOAD_BYTES = 65536;
+
+export const MAX_ID_LENGTH = 128;
+export const MAX_KEY_LENGTH = 256;
+export const MAX_ONE_TIME_PREKEYS = 200;
+
 export function authSigningPayload(accountId: string, deviceId: string, challenge: string): string {
     return `${accountId}.${deviceId}.${challenge}`;
 }
@@ -70,7 +88,7 @@ export interface RequestBundle {
 export interface SystemEvent {
     protocolVersion: typeof PROTOCOL_VERSION;
     type: 'system';
-    status: 'authenticated' | 'bundle_registered';
+    status: 'authenticated' | 'bundle_registered' | 'prekeys_low';
 }
 
 export interface ErrorEvent {

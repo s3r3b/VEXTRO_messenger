@@ -272,7 +272,15 @@ fn perform_send_ratchet(state: &mut SessionState) -> Result<(), String> {
     Ok(())
 }
 
+/// Upper bound on skipped message keys generated for one header, matching
+/// Signal's MAX_SKIP. Without it a malicious sender can force the recipient
+/// to derive billions of keys and exhaust memory (DoS).
+pub const MAX_SKIP: u32 = 1000;
+
 fn skip_message_keys(state: &mut SessionState, until: u32) -> Result<(), String> {
+    if until > state.nr.saturating_add(MAX_SKIP) {
+        return Err("message number is too far ahead of the receiving chain".to_string());
+    }
     let chain_key = state
         .ckr
         .as_mut()
@@ -284,6 +292,11 @@ fn skip_message_keys(state: &mut SessionState, until: u32) -> Result<(), String>
             .dhr
             .as_ref()
             .ok_or_else(|| "missing remote ratchet key".to_string())?;
+        if state.skipped_message_keys.len() >= MAX_SKIP as usize {
+            // Oldest skipped keys expire first; those messages become
+            // undecryptable instead of growing memory without bound.
+            state.skipped_message_keys.remove(0);
+        }
         state.skipped_message_keys.push(SkippedMessageKey {
             dh_public_key: remote_key.clone(),
             message_number: state.nr,
