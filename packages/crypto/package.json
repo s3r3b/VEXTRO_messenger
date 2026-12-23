@@ -2,6 +2,13 @@
   "name": "@vextro/crypto",
   "version": "1.0.0",
   "main": "src/index.ts",
-  "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {
+    "@types/node": "^22.20.0",
+    "tsx": "^4.22.4",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx DurableMessageStore.test.ts && tsx ProtocolValidation.test.ts && tsx ChunkedValue.test.ts && tsx FacadeFormat.test.ts && tsx ProtocolFuzz.test.ts"
+  }
 }

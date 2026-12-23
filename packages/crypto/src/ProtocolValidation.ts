@@ -4,6 +4,10 @@ import {
     type EncryptedMessageEnvelope,
     type ServerMessage,
     E2EE_PROTOCOL,
+    MAX_CIPHERTEXT_LENGTH,
+    MAX_ID_LENGTH,
+    MAX_KEY_LENGTH,
+    MAX_ONE_TIME_PREKEYS,
     PROTOCOL_VERSION,
 } from './Protocol';
 import type { PeerBundleResponse, PrekeyBundlePayload } from './StorageAdapter';
@@ -14,8 +18,8 @@ function isRecord(value: unknown): value is UnknownRecord {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isString(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0;
+function isString(value: unknown, maxLength: number = MAX_ID_LENGTH): value is string {
+    return typeof value === 'string' && value.length > 0 && value.length <= maxLength;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -33,7 +37,7 @@ function isDeviceAddress(value: unknown): value is DeviceAddress {
 
 function isPeerBundle(value: unknown): value is PeerBundleResponse {
     if (!isRecord(value)) return false;
-    if (!isString(value.identityKey) || !isString(value.signedPrekey) || !isString(value.signature)) {
+    if (!isString(value.identityKey, MAX_KEY_LENGTH) || !isString(value.signedPrekey, MAX_KEY_LENGTH) || !isString(value.signature, MAX_KEY_LENGTH)) {
         return false;
     }
 
@@ -44,16 +48,16 @@ function isPeerBundle(value: unknown): value is PeerBundleResponse {
         isFiniteNumber(value.oneTimePrekey.keyId) &&
         Number.isInteger(value.oneTimePrekey.keyId) &&
         value.oneTimePrekey.keyId >= 0 &&
-        isString(value.oneTimePrekey.key)
+        isString(value.oneTimePrekey.key, MAX_KEY_LENGTH)
     );
 }
 
 function isPrekeyBundle(value: unknown): value is PrekeyBundlePayload {
     if (!isRecord(value)) return false;
-    if (!isString(value.identityKey) || !isString(value.signedPrekey) || !isString(value.signature)) {
+    if (!isString(value.identityKey, MAX_KEY_LENGTH) || !isString(value.signedPrekey, MAX_KEY_LENGTH) || !isString(value.signature, MAX_KEY_LENGTH)) {
         return false;
     }
-    if (!Array.isArray(value.oneTimePrekeys)) return false;
+    if (!Array.isArray(value.oneTimePrekeys) || value.oneTimePrekeys.length > MAX_ONE_TIME_PREKEYS) return false;
 
     return value.oneTimePrekeys.every((prekey) => {
         if (!isRecord(prekey)) return false;
@@ -61,7 +65,7 @@ function isPrekeyBundle(value: unknown): value is PrekeyBundlePayload {
             isFiniteNumber(prekey.keyId) &&
             Number.isInteger(prekey.keyId) &&
             prekey.keyId >= 0 &&
-            isString(prekey.key)
+            isString(prekey.key, MAX_KEY_LENGTH)
         );
     });
 }
@@ -76,7 +80,7 @@ function isEncryptedMessage(value: unknown): value is EncryptedMessageEnvelope {
         isString(value.conversationId) &&
         isDeviceAddress(value.sender) &&
         isDeviceAddress(value.recipient) &&
-        isString(value.ciphertext) &&
+        isString(value.ciphertext, MAX_CIPHERTEXT_LENGTH) &&
         isFiniteNumber(value.createdAt)
     );
 }
@@ -96,9 +100,9 @@ function isAuthRequest(value: UnknownRecord): boolean {
         value.type === 'auth' &&
         isString(value.accountId) &&
         isString(value.deviceId) &&
-        isString(value.identityKey) &&
+        isString(value.identityKey, MAX_KEY_LENGTH) &&
         isString(value.challenge) &&
-        isString(value.signature)
+        isString(value.signature, MAX_KEY_LENGTH)
     );
 }
 
@@ -129,7 +133,7 @@ function isSystemEvent(value: UnknownRecord): boolean {
     return (
         hasProtocolVersion(value) &&
         value.type === 'system' &&
-        (value.status === 'authenticated' || value.status === 'bundle_registered')
+        (value.status === 'authenticated' || value.status === 'bundle_registered' || value.status === 'prekeys_low')
     );
 }
 
@@ -144,7 +148,7 @@ function isAuthChallengeEvent(value: UnknownRecord): boolean {
 }
 
 function isErrorEvent(value: UnknownRecord): boolean {
-    return hasProtocolVersion(value) && value.type === 'error' && isString(value.code) && isString(value.message);
+    return hasProtocolVersion(value) && value.type === 'error' && isString(value.code) && isString(value.message, 512);
 }
 
 function isBundleResponse(value: UnknownRecord): boolean {

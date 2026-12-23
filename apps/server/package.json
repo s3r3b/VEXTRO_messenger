@@ -4,12 +4,15 @@
     "main": "src/server.ts",
     "scripts": {
         "dev": "tsx watch src/server.ts",
+        "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/server.js",
+        "typecheck": "tsc --noEmit",
         "start": "node dist/server.js",
-        "db:push": "drizzle-kit push"
+        "db:push": "drizzle-kit push",
+        "test": "tsx src/security.test.ts && tsx src/relay.test.ts"
     },
     "dependencies": {
-        "@vextro/crypto": "workspace:*",
         "@fastify/websocket": "^11.0.0",
+        "@vextro/crypto": "workspace:*",
         "dotenv": "^17.4.2",
         "drizzle-orm": "^0.45.2",
         "fastify": "^5.0.0",
@@ -20,6 +23,7 @@
         "@types/node": "^22.0.0",
         "@types/ws": "^8.5.12",
         "drizzle-kit": "^0.31.10",
+        "esbuild": "^0.25.12",
         "tsx": "^4.16.0",
         "typescript": "^5.4.5"
     }

@@ -7,9 +7,39 @@ import { clientEngine } from '../src/core/VextroClient';
 import { colors } from '../src/ui/theme';
 
 export default function RootLayout() {
-  const { userId, serverIp, isEnclaveReady, setEnclaveReady } = useVextroStore();
+  const {
+    userId,
+    serverIp,
+    isEnclaveReady,
+    setEnclaveReady,
+    addMessage,
+    addConversation,
+    updateMessageStatus,
+  } = useVextroStore();
   const segments = useSegments();
   const router = useRouter();
+
+  useEffect(() => {
+    clientEngine.setOnMessageListener(({ envelope, plaintext }) => {
+      addConversation({
+        id: envelope.sender.accountId,
+        peerAccountId: envelope.sender.accountId,
+        displayName: envelope.sender.accountId,
+        createdAt: envelope.createdAt,
+      });
+      addMessage({
+        id: envelope.messageId,
+        conversationId: envelope.sender.accountId,
+        senderId: envelope.sender.accountId,
+        text: plaintext,
+        timestamp: envelope.createdAt,
+        status: 'delivered',
+      });
+    });
+    clientEngine.setOnAckListener((messageId, status) => {
+      updateMessageStatus(messageId, status === 'delivered' ? 'delivered' : 'sent');
+    });
+  }, [addConversation, addMessage, updateMessageStatus]);
 
   useEffect(() => {
     const isAuthGroup = segments[0] === '(auth)';
