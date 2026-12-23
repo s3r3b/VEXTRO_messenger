@@ -46,11 +46,17 @@ Zaimplementowane są podstawowe ekrany Androida, infrastruktura relaya, protokó
   - `arm64-v8a`: SHA-256 `2f1479bbc0a7bf8df2cc5d11c6dee482d34e040d0189a2f14165257db6ecd89d`
   - `x86_64`: SHA-256 `2257dc7e98c7982c24d0ff91919db6886d1071ea55e92d8f6c2f309d201394c0`
 - Rust, JSON fasady i format protokołu zostały sprawdzone kompilacyjnie i testowo.
+- Namespace modułu `vextro-crypto` został rozdzielony od namespace aplikacji:
+  - aplikacja: `com.vextro.messenger`
+  - moduł: `com.vextro.crypto`
+- Usunięto ręczny `VextroCryptoPackage`, który był błędną klasą `ReactPackage`;
+  VextroCryptoModule jest teraz włączany przez autolinking Expo.
 
 ### Niezaliczone
 
-- Budowa APK — wcześniej blokowana przez niepoprawną klasę `VextroCryptoPackage` i konflikt namespace.
-- Zmiana namespace modułu `vextro-crypto` została zastosowana i musi zostać ponownie zweryfikowana przez pełny build.
+- Po naprawie namespace i usunięciu błędnego `VextroCryptoPackage` build Kotlin przeszedł ten etap.
+- Pełny wynik ostatniej kompilacji APK nie został ukończony w tej sesji; wymagany jest ponowny,
+  nieprzerwany build `./gradlew --no-daemon assembleDebug`.
 - Relay z PostgreSQL i acceptance test nie zostały ukończone.
 - Nie wykonano testu dwóch urządzeń Android.
 - Nie wykonano testu restartu, kolejki offline i odzysku tożsamości na urządzeniach.

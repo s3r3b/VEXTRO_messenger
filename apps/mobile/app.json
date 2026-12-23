@@ -3,6 +3,7 @@
     "name": "VEXTRO",
     "slug": "vextro",
     "version": "1.0.0",
+    "plugins": ["./plugins/android-abis"],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

@@ -7,9 +7,9 @@ w `MainApplication` ani commitowanego katalogu `apps/mobile/android`.
 
 ## Jak to działa
 
-- `VextroCryptoModule.kt` (pakiet `com.vextro.messenger`) wystawia pięć
+- `VextroCryptoModule.kt` (pakiet `com.vextro.messenger`) wystawia sześć
   funkcji asynchronicznych: `createPrekeyBundle`, `initOutboundSession`,
-  `initInboundSession`, `encryptMessage`, `decryptMessage`.
+  `initInboundSession`, `encryptMessage`, `decryptMessage`, `sign`.
 - Każda deleguje do metody `external`, której implementacja w Ruście jest
   eksportowana pod nazwą JNI zgodną z klasą, np.
   `Java_com_vextro_messenger_VextroCryptoModule_nativeCreatePrekeyBundle`.
