@@ -36,3 +36,4 @@ dist/
 
 # Prebuilt libsodium for Android (build-libsodium-android.sh)
 packages/crypto-rs/vendor/
+/apps/mobile/modules/vextro-crypto/android/build/
