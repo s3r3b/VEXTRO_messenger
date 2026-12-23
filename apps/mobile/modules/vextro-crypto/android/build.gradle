@@ -7,7 +7,7 @@ group = 'com.vextro.messenger'
 version = '0.1.0'
 
 android {
-  namespace "com.vextro.messenger"
+  namespace "com.vextro.crypto"
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
